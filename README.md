@@ -21,4 +21,4 @@ Control your music, manage system volume, and customize the appearance of your d
 
 ## Requirements
 
-- Windows
+- Windows 10/11
