@@ -17,7 +17,7 @@ Control your music, manage system volume, and customize the appearance of your d
 
 1. Open the [Releases](../../releases) page.
 2. Download the latest installer.
-3. Run the installer and follow the instructions.
+3. Run the .exe file; it will automatically create a "widget" folder on the C: drive and download the necessary files into it. Once the program is launched, the widget should open immediately.
 
 ## Requirements
 
