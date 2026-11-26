@@ -22,3 +22,6 @@ Control your music, manage system volume, and customize the appearance of your d
 ## Requirements
 
 - Windows 10/11
+
+
+The widget is still a bit rough around the edges, so I don’t want to go into full detail about it here.
