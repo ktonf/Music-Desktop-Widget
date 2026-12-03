@@ -4,21 +4,19 @@ A small, good-looking music player widget for Windows. It shows what is playing 
 
 It reads the current track from Windows, so it works with anything that appears in the Windows media controls: browsers, Spotify, Yandex Music, and so on.
 
-<p align="center">
-  <img src="docs/preview.png" width="300" alt="Preview style">
-  <img src="docs/vinyl.png" width="300" alt="Vinyl style">
-  <img src="docs/cd.png" width="300" alt="CD style">
-</p>
+[PASTE THE PREVIEW SCREENSHOT HERE]
 
-<p align="center">
-  <img src="docs/strip.png" width="420" alt="The slim strip">
-</p>
+[PASTE THE VINYL SCREENSHOT HERE]
+
+[PASTE THE CD SCREENSHOT HERE]
+
+[PASTE THE STRIP SCREENSHOT HERE]
 
 ## Features
 
 - **Two modes.** On the desktop, or floating above all windows (the pin button).
 - **Three cover styles.** Preview, vinyl record or CD with sides A/B. Switch between them with the bar that appears at the top of the cover when you hover it.
-- **Equalizer** and springy "jelly" buttons.
+- **Equalizer** and springy "jelly" buttons. The equalizer follows the sound that plays on your PC; nothing is recorded or sent anywhere.
 - **Colors from the cover.** The background and buttons follow the cover automatically, or choose a ready theme: Dark, Ocean, Sunset, Forest, Rose, Monochrome. Colors can also be set by hand in the advanced settings.
 - **Slim strip.** In floating mode the widget folds into a thin strip with the cover and the title.
 - **Screen-edge tab.** Optionally the widget can dock to the left or right edge of the screen as a tiny tab.
@@ -32,7 +30,7 @@ It reads the current track from Windows, so it works with anything that appears 
 2. Run it. The widget appears on your desktop.
 3. Use the gear button for the settings.
 
-**Requirements:** Windows 10 (version 2004 or newer) or Windows 11.
+**Requirements:** 64-bit Windows 10 (version 1809 or newer) or Windows 11. You do not need to install .NET: the program already contains everything it needs.
 
 ## How to use it
 
@@ -47,13 +45,19 @@ It reads the current track from Windows, so it works with anything that appears 
 | Strip: open the full widget | Two quick clicks on the strip. |
 | Strip: menu | Right-click the strip (or the tab): Settings and "Click through everything". |
 | Dock to the edge | Turn on "Snap to screen corners" in the settings, then drop the widget at the left or right edge of the screen. Click the tab (or pull it away from the edge) to open the full widget. |
-| Click through everything | Tray icon or right-click menu of the strip. While it is on, the cover of the strip stays clickable, so you can right-click it to turn this off. |
+| Click through everything | Tray icon or the right-click menu of the strip. How to turn it off again: see below. |
 | Resize | Settings, then "Resize the widget". Drag the white frame, press "Done" when finished. |
 
-<p align="center">
-  <img src="docs/strip-top.png" width="420" alt="The strip at the top of the screen">
-  <img src="docs/tab.png" width="140" alt="The tab at the edge of the screen">
-</p>
+### Click through everything: how to turn it off
+
+This mode lets every click pass through the widget to the windows below. It is meant for a strip (or a tab) that you do not want to touch. To get the clicks back:
+
+- **Strip or tab:** right-click its **cover** (the small picture on the left of the strip). A small menu opens; choose **Click through everything** (it has a check mark while the mode is on). The cover is the only part of the widget that still reacts to the mouse in this mode.
+- **Any mode:** right-click the widget's icon in the system tray (it can be hidden behind the `^` arrow) and choose **Click through everything**.
+
+[PASTE THE SCREENSHOT OF THE STRIP AT THE TOP OF THE SCREEN HERE]
+
+[PASTE THE SCREENSHOT OF THE TAB AT THE EDGE OF THE SCREEN HERE]
 
 ## Browser extension (better covers, optional)
 
@@ -85,7 +89,7 @@ The extension talks only to the widget on your own computer (`127.0.0.1`). It do
 
 ## Build from source
 
-You need the .NET SDK (the project targets Windows 10 or newer).
+You need the .NET 10 SDK and Windows. The project file already sets everything up (64-bit, single file, with .NET included).
 
 ```
 dotnet publish -c Release -o out
@@ -93,21 +97,11 @@ dotnet publish -c Release -o out
 
 The result is `out\music-widget.exe`.
 
-## Troubleshooting
-
-The widget writes a log to `%TEMP%\music-widget.log` (press `Win + R`, type `%TEMP%`).
-
-If you report a problem, please attach the last lines of the log. There is a hidden diagnostics card in the settings: click the signature at the bottom of the settings window five times quickly. It has buttons to write the state of the widget to the log and to save the last cover to a file.
-
 ## Known limitations
 
 - Without the extension, covers come from Windows and can be small or cropped.
 - The extension is distributed as a folder (not through the Chrome Web Store) and needs Developer mode.
 - This is an early release, so some bugs are possible.
-
-## License
-
-Add your license here.
 
 ---
 
@@ -122,7 +116,7 @@ Add your license here.
 
 - **Два режима:** на рабочем столе и поверх всех окон (кнопка «закрепить»).
 - **Три стиля обложки:** превью, виниловая пластинка и CD со сторонами A/B. Переключаются кнопками, которые появляются над обложкой при наведении.
-- **Эквалайзер** и упругие «желейные» кнопки.
+- **Эквалайзер** и упругие «желейные» кнопки. Эквалайзер следит за звуком, который играет на ПК; ничего не записывается и никуда не отправляется.
 - **Цвета из обложки:** фон и кнопки подстраиваются автоматически, либо готовые темы (Тёмная, Океан, Закат, Лес, Роза, Монохром). Цвета можно задать вручную в расширенных настройках.
 - **Узкая полоска:** в режиме «поверх окон» виджет сворачивается в тонкую полоску с обложкой и названием.
 - **Квадратик у края экрана:** по желанию виджет прилипает к левому или правому краю экрана.
@@ -136,7 +130,7 @@ Add your license here.
 2. Запустите. Виджет появится на рабочем столе.
 3. Настройки открываются кнопкой с шестерёнкой.
 
-**Требования:** Windows 10 (версия 2004 или новее) или Windows 11.
+**Требования:** 64-битная Windows 10 (версия 1809 или новее) или Windows 11. Устанавливать .NET не нужно: всё необходимое уже внутри программы.
 
 ## Как пользоваться
 
@@ -147,7 +141,7 @@ Add your license here.
 - **Свернуть в полоску:** двойной клик по превью, либо просто уберите курсор (зависит от настройки «Сворачивать в полоску»).
 - **Полоска:** один клик показывает «назад / пауза / вперёд», два быстрых клика открывают полный виджет, правый клик открывает меню («Настройки» и «Клики сквозь всё»).
 - **Прилипание к краю:** включите «Прилипание к углам экрана» в настройках и отпустите виджет у левого или правого края. Клик по квадратику (или вытягивание от края) раскрывает полный виджет.
-- **Клики сквозь всё:** значок в трее или меню правого клика по полоске. Пока режим включён, обложка полоски остаётся кликабельной, и по ней правым кликом режим можно выключить.
+- **Клики сквозь всё:** значок в трее или меню правого клика по полоске. Режим пропускает все клики сквозь виджет к окнам под ним. **Как выключить:** если виджет в виде полоски или квадратика, нажмите **правой кнопкой мыши на его превью** (маленькая картинка слева на полоске) и выберите «Клики сквозь всё» (пока режим включён, рядом стоит галочка). Превью единственное, что в этом режиме ещё реагирует на мышь. В любом режиме можно также нажать правой кнопкой на значок виджета в трее (он может прятаться за стрелкой `^`) и выбрать «Клики сквозь всё».
 - **Изменение размера:** «Настройки», затем «Изменить размер виджета». Тяните белую рамку, по окончании нажмите «Готово».
 
 ## Расширение для браузера (лучшие обложки, необязательно)
@@ -163,9 +157,15 @@ Windows часто отдаёт крошечную или обрезанную �
 
 Расширение общается только с виджетом на вашем компьютере (`127.0.0.1`) и ничего не отправляет в интернет, кроме загрузки обложки с сервера музыкального сервиса, как это делает сам браузер.
 
-## Диагностика
+## Сборка из исходников
 
-Лог лежит в `%TEMP%\music-widget.log` (`Win + R`, затем `%TEMP%`). В настройках есть скрытая карточка «Диагностика»: быстро нажмите пять раз на подпись внизу окна настроек. В ней кнопки «Записать состояние в лог» и «Сохранить последнюю обложку в файл». Если сообщаете об ошибке, приложите последние строки лога.
+Нужны .NET 10 SDK и Windows. Файл проекта уже всё настраивает (64 бита, один файл, .NET внутри).
+
+```
+dotnet publish -c Release -o out
+```
+
+Результат: `out\music-widget.exe`.
 
 </details>
 
