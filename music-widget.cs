@@ -397,6 +397,7 @@ static class Desk
     [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
     // the play / pause media key (0xB3), pressed and released
     public static void MediaPlayPause() { keybd_event(0xB3, 0, 0, UIntPtr.Zero); keybd_event(0xB3, 0, 2, UIntPtr.Zero); }
+    public static bool LeftDown() { return (GetAsyncKeyState(1) & 0x8000) != 0; }
     public static bool AnyMouseButtonDown() { return (GetAsyncKeyState(1) & 0x8000) != 0 || (GetAsyncKeyState(2) & 0x8000) != 0; }
 
     // class of the top-level window under a screen point (a click-through window is skipped by Windows here)
@@ -459,7 +460,7 @@ class MusicWidget
     static readonly string CfgPath = Path.Combine(AppData, "music-widget.json");   // same file/format as the PowerShell version
     static readonly string LogPath = Path.Combine(Path.GetTempPath(), "music-widget.log");
     static readonly string StartupLnk = Path.Combine(AppData, @"Microsoft\Windows\Start Menu\Programs\Startup\Music desktop widget.lnk");
-    static readonly string[] BtnKeys = { "prev", "play", "next", "flt", "set", "mute", "rsz" };
+    static readonly string[] BtnKeys = { "prev", "play", "next", "flt", "set", "mute" };
     static readonly string[] Presets = { "#1E1E1E", "#2B2B2B", "#1F3A5F", "#3B1F5F", "#5F1F3A", "#1F5F3A", "#FF8FB1", "#FFB347", "#4FC3F7", "#A5D6A7", "#FFFFFF" };
 
     const string Xaml = @"
@@ -670,6 +671,7 @@ class MusicWidget
     TextBlock title, artist, playIcon, volText;
     TranslateTransform titleTr, artistTr;
     Button prev, play, next, floatBtn, setBtn, muteBtn, sizeBtn;
+    Border winDone;
     Slider vol;
     TextBox volBox;
     Grid volZone;
@@ -887,7 +889,7 @@ class MusicWidget
     void SetDefaults()
     {
         num["w"] = 300; num["h"] = 400; num["radius"] = 9; num["opacity"] = 45; num["btnRadius"] = 10;
-        num["bgAuto"] = 1; num["btnAuto"] = 1; num["volWheel"] = 1; num["imgOpacity"] = 60; num["coverFit"] = 3; num["theme"] = 0; num["snapTop"] = 1; num["cropMode"] = 0; num["extCover"] = 1; num["coverStyle"] = 0; num["cdSide"] = 0; num["collapse"] = 1; num["jelly"] = 1; num["eq"] = 1; num["clickThru"] = 1;
+        num["bgAuto"] = 1; num["btnAuto"] = 1; num["volWheel"] = 1; num["imgOpacity"] = 60; num["coverFit"] = 3; num["theme"] = 0; num["snapSides"] = 0; num["cropMode"] = 0; num["extCover"] = 1; num["keepAwake"] = 1; num["coverStyle"] = 0; num["cdSide"] = 0; num["collapse"] = 2; num["jelly"] = 1; num["eq"] = 1; num["clickThru"] = 1;
         str["bg"] = "#1E1E1E"; str["btn"] = "#3A3A3A"; str["bgImage"] = ""; str["vol"] = "#E6E6E6"; str["lang"] = "en";
         ResetSizes();
         ResetPositions();
@@ -907,8 +909,19 @@ class MusicWidget
     {
         double wc = num["w"] - 34;
         double smallH = 0;
-        foreach (string k in SmallKeys) smallH = Math.Max(smallH, num[k + "H"]);
+        foreach (string k in SmallKeys) smallH = Math.Max(smallH, num[k + "H"]);   // (the small buttons are fitted first: ResetSmallRow)
         double mainRow = num["prevW"] + 8 + num["playW"] + 8 + num["nextW"];
+        if (mainRow > wc && wc > 0)
+        {
+            // the widget is narrower than the row of the three buttons: they get smaller together (the proportions stay)
+            double f = wc / mainRow;
+            foreach (string k in new string[] { "prev", "play", "next" })
+            {
+                num[k + "W"] = Math.Max(30, Math.Floor((num[k + "W"] + 0) * f));
+                num[k + "H"] = Math.Max(28, Math.Floor(num[k + "H"] * Math.Max(f, 0.7)));
+            }
+            mainRow = num["prevW"] + 8 + num["playW"] + 8 + num["nextW"];
+        }
         double x0 = Math.Max(0, (wc - mainRow) / 2);
         num["prevX"] = x0;
         num["playX"] = x0 + num["prevW"] + 8;
@@ -918,7 +931,7 @@ class MusicWidget
         ResetSmallRow();
     }
 
-    static readonly string[] SmallKeys = { "flt", "set", "mute", "rsz" };
+    static readonly string[] SmallKeys = { "flt", "set", "mute" };
 
     // the bottom row of five small buttons, centered (they get narrower if the widget is too narrow for them)
     void ResetSmallRow()
@@ -1227,11 +1240,9 @@ class MusicWidget
         if (shown == null) { ClearDiscCover(); return; }
         vinylCover.Fill = CoverBrushFor(shown, Stretch.UniformToFill);
         vinylNote.Visibility = Visibility.Collapsed;
-        Stretch ds = fit == 1 ? Stretch.UniformToFill : (fit == 2 ? Stretch.Fill : Stretch.Uniform);
-        if (fit == 3) ds = AutoStretch(shown, 1, 1);
-        cdArt.Fill = ds == Stretch.Uniform ? ContainBrush(shown, cdPlain, 1, 1) : CoverBrushFor(shown, ds);
+        cdArt.Fill = CoverBrushFor(shown, Stretch.UniformToFill);   // the disc is always filled (cropped), like the vinyl: nothing superfluous
         Stretch fr = fs;
-        if (fit == 3) fr = AutoStretch(shown, cdFrontImg.ActualWidth > 0 ? cdFrontImg.ActualWidth : 1, cdFrontImg.ActualHeight > 0 ? cdFrontImg.ActualHeight : 1);
+        if (fit == 3) fr = Stretch.UniformToFill;   // in the auto mode the cover on the CD case is filled (cropped)
         cdFrontImg.Background = CoverBrushFor(shown, fr);
     }
 
@@ -1966,6 +1977,7 @@ class MusicWidget
         if (num["h"] > wa0.Height - 4) num["h"] = Math.Max(160, Math.Floor(wa0.Height - 4));
         if (lastW > 0 && num["w"] != lastW) ShiftButtonsX((num["w"] - lastW) / 2);
         lastW = num["w"];
+        if (mode == "win" && winStd) FitStandard();   // while the widget is being resized the buttons keep fitting it
         double nwd = EffW() + PadL + PadR;
         if (win.Width != nwd) win.Width = nwd;
         double plateExtra = PlateExtra();
@@ -2002,6 +2014,7 @@ class MusicWidget
         vol.Background = volTrack;
         UpdateEqBrush();
         ApplyDockView();
+        EnforceDockLayers();
         ApplyCoverStyle();
         if ((int)num["coverFit"] != appliedFit) { appliedFit = (int)num["coverFit"]; ApplyCoverBrush(); }
         ApplyBgImage();
@@ -2130,8 +2143,54 @@ class MusicWidget
     }
 
     // modes are exclusive: none / size (stretch like a window) / pos (drag buttons around)
+    // is the layout of the buttons the standard one (centered rows) for the current width? (nothing is changed)
+    bool IsStandardLayout()
+    {
+        Dictionary<string, double> saved = new Dictionary<string, double>();
+        foreach (string k in BtnKeys)
+            foreach (string f in new string[] { "X", "Y", "W", "H" }) saved[k + f] = num[k + f];
+        ResetPositions();
+        bool same = true;
+        foreach (KeyValuePair<string, double> kv in saved) if (Math.Abs(num[kv.Key] - kv.Value) > 1.5) { same = false; break; }
+        foreach (KeyValuePair<string, double> kv in saved) num[kv.Key] = kv.Value;
+        return same;
+    }
+
+    bool winStd;
+    Dictionary<string, double> winDesired = new Dictionary<string, double>();   // the sizes the buttons should have when there is room
+
+    void FitStandard()
+    {
+        foreach (KeyValuePair<string, double> kv in winDesired) num[kv.Key] = kv.Value;
+        ResetPositions();
+    }
+
+    // the resize is over: when the buttons stood in the standard places, they fit the new width again and stand in the middle
+    void RefitButtons()
+    {
+        if (!winStd) return;
+        FitStandard();
+        Apply();
+        SaveCfg();
+    }
+
     void SetMode(string m)
     {
+        string prevMode = mode;
+        if (m == "win" && prevMode != "win")
+        {
+            winStd = IsStandardLayout();
+            winDesired.Clear();
+            foreach (string k in BtnKeys)
+            {
+                bool mainKey = k == "prev" || k == "play" || k == "next";
+                winDesired[k + "W"] = Math.Max(num[k + "W"], mainKey ? 64 : 54);
+                winDesired[k + "H"] = Math.Max(num[k + "H"], mainKey ? 49 : 32);
+            }
+            // the settings windows step aside while the widget is being resized
+            if (setWin != null) setWin.WindowState = WindowState.Minimized;
+            if (advWin != null) advWin.WindowState = WindowState.Minimized;
+        }
         mode = m;
         foreach (string k in BtnKeys)
         {
@@ -2145,6 +2204,12 @@ class MusicWidget
         if (m == "win") StartArrows(); else StopArrows();
         UpdateUiButtons();
         UpdateModeButtons();
+        if (prevMode == "win" && m != "win")
+        {
+            RefitButtons();
+            if (setWin != null) { setWin.WindowState = WindowState.Normal; setWin.Activate(); }
+            if (advWin != null) advWin.WindowState = WindowState.Normal;
+        }
     }
 
     void UpdateModeButtons()
@@ -2220,9 +2285,21 @@ class MusicWidget
         floatBtn.Click += delegate
         {
             floating = !floating;
+            // nothing of a press, a drag, a mouse capture or the click-through state may stay behind
+            try { if (moving) EndMove(true); } catch { }
+            pressing = false; pressDrag = false;
+            Mouse.Capture(null);
+            if (!floating) SetMode("none");
+            SetCt(false);
             floatBtn.Content = floating ? "\uE840" : "\uE8A7";
             UpdateTexts();
             SettleZ();
+            EnforceDockLayers();
+            DumpState("pin: " + (floating ? "above the windows" : "on the desktop"));
+            DispatcherTimer dumpT = new DispatcherTimer();
+            dumpT.Interval = TimeSpan.FromMilliseconds(700);
+            dumpT.Tick += delegate { dumpT.Stop(); DumpState("pin +0.7 s"); };
+            dumpT.Start();
         };
         prev.Click += async delegate { try { GlobalSystemMediaTransportControlsSession s = Sess(); if (s != null) await s.TrySkipPreviousAsync().AsTask(); } catch { } };
         play.Click += async delegate
@@ -2270,6 +2347,8 @@ class MusicWidget
         BuildMixToggle();
         win.Closed += delegate { StopCapture(); try { if (extListener != null) extListener.Stop(); } catch { } };
         win.PreviewMouseDown += delegate { lastClickTick = Environment.TickCount64; };
+        win.PreviewKeyDown += delegate (object s5, KeyEventArgs e5) { if (e5.Key == Key.Escape && mode == "win") SetMode("none"); };
+        win.MouseRightButtonUp += delegate (object s3, MouseButtonEventArgs e3) { if (dock == 1 || dock == 2) { e3.Handled = true; ShowStripMenu(); } };
 
         // equalizer: decides about 3 times a second whether it should be moving
         eqTimer = new DispatcherTimer();
@@ -2343,8 +2422,66 @@ class MusicWidget
     }
 
     // ---------------- move mode: click the strip, move the mouse, click ANYWHERE to pin (Esc / right click = cancel) ----------------
+    Cursor curFist;
+    bool curTried;
+
+    // the closed fist while the widget is carried (drawn by the widget; the arrow is the usual one)
+    Cursor HandCursor()
+    {
+        if (!curTried)
+        {
+            curTried = true;
+            try { curFist = MakeFistCursor(); } catch (Exception ex) { Log("fist cursor: " + ex.Message); }
+        }
+        return curFist;
+    }
+
+    Cursor MakeFistCursor()
+    {
+        const int N = 32;
+        DrawingVisual dv = new DrawingVisual();
+        using (DrawingContext dc = dv.RenderOpen())
+        {
+            Pen pen = new Pen(Brushes.Black, 1.4);
+            pen.LineJoin = PenLineJoin.Round;
+            Brush fill = Brushes.White;
+            dc.DrawRoundedRectangle(fill, pen, new Rect(7.5, 13, 17.5, 13), 5.5, 5.5);
+            foreach (double x in new double[] { 10.5, 14.5, 18.5, 22.5 }) dc.DrawEllipse(fill, pen, new Point(x, 14), 2.7, 2.7);
+            dc.DrawRoundedRectangle(fill, null, new Rect(8.5, 14.5, 15.5, 10), 4, 4);   // hides the inner lines
+            Pen thin = new Pen(Brushes.Black, 1);
+            foreach (double x in new double[] { 12.5, 16.5, 20.5 }) dc.DrawLine(thin, new Point(x, 14.5), new Point(x, 19));
+        }
+        RenderTargetBitmap rtb = new RenderTargetBitmap(N, N, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(dv);
+        byte[] px32 = new byte[N * N * 4];
+        rtb.CopyPixels(px32, N * 4, 0);
+        using (MemoryStream cur = new MemoryStream())
+        {
+            BinaryWriter w = new BinaryWriter(cur);
+            int dib = 40 + N * N * 4 + N * 4;
+            w.Write((short)0); w.Write((short)2); w.Write((short)1);                  // a cursor file with one image
+            w.Write((byte)N); w.Write((byte)N); w.Write((byte)0); w.Write((byte)0);   // size, colors
+            w.Write((short)(N / 2)); w.Write((short)(N / 2));                         // the hot spot: the middle
+            w.Write(dib); w.Write(22);
+            w.Write(40); w.Write(N); w.Write(N * 2); w.Write((short)1); w.Write((short)32); w.Write(0); w.Write(N * N * 4 + N * 4); w.Write(0); w.Write(0); w.Write(0); w.Write(0);
+            for (int y = N - 1; y >= 0; y--) w.Write(px32, y * N * 4, N * 4);          // the rows go bottom-up
+            w.Write(new byte[N * 4]);                                                 // the mask (the alpha channel does the work)
+            w.Flush();
+            cur.Position = 0;
+            return new Cursor(cur);
+        }
+    }
+
     void OnMoveFrame(object s, EventArgs e)
     {
+        if (!Desk.LeftDown())
+        {
+            // the button is not held any more (its release did not reach the widget): the widget is let go at once
+            pressing = false; pressDrag = false;
+            root.ReleaseMouseCapture();
+            EndMove(true);
+            return;
+        }
         int ox = px, oy = py;
         px = Desk.CursorX() - offX;
         py = Desk.CursorY() - offY;
@@ -2362,6 +2499,7 @@ class MusicWidget
         offY = Desk.CursorY() - py;
         Fade(volZone, 0, 150);
         Desk.Top(hwnd);
+        Mouse.OverrideCursor = HandCursor() ?? Cursors.SizeAll;   // the fist while the widget is carried
         // follow the cursor once per rendered frame (smoother than a timer)
         CompositionTarget.Rendering += OnMoveFrame;
     }
@@ -2370,11 +2508,14 @@ class MusicWidget
     {
         if (!moving) return;
         moving = false;
+        Mouse.OverrideCursor = null;
         CompositionTarget.Rendering -= OnMoveFrame;
         if (!keep) { px = startPx; py = startPy; }
         ClampPos();
         if (dock == 1) RefreshWindowSize(); else PlaceWidget();   // a strip dropped near the bottom of the screen: no room under it any more
         SettleZ();
+        EnforceDockLayers();
+        if (fromTab) DumpState("drag end (the widget came from the tab)");
         if (!win.IsMouseOver) Fade(volZone, 0, 350);
         if (keep)
         {
@@ -2507,6 +2648,7 @@ class MusicWidget
 
     void StartArrows()
     {
+        winOutline.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1.0, 0.6, TimeSpan.FromMilliseconds(750)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
         for (int i = 0; i < arrowTt.Count; i++)
         {
             arrowTt[i].BeginAnimation(TranslateTransform.XProperty, Twitch(arrowDir[i].X * 7));
@@ -2516,6 +2658,8 @@ class MusicWidget
 
     void StopArrows()
     {
+        winOutline.BeginAnimation(UIElement.OpacityProperty, null);
+        winOutline.Opacity = 1;
         foreach (TranslateTransform tt in arrowTt)
         {
             tt.BeginAnimation(TranslateTransform.XProperty, null);
@@ -2579,6 +2723,7 @@ class MusicWidget
     void WinDragDone(object sender, DragCompletedEventArgs e)
     {
         rzEdge = "";
+        RefitButtons();
         SaveCfg();
     }
 
@@ -2601,23 +2746,26 @@ class MusicWidget
         winFrame.Margin = new Thickness(PadL, PadT, PadR, 0);
         winFrame.Visibility = Visibility.Collapsed;
         winOutline = new Border();
-        winOutline.BorderThickness = new Thickness(4);
-        winOutline.BorderBrush = brFaint;
+        winOutline.BorderThickness = new Thickness(5);
+        winOutline.BorderBrush = Brushes.White;   // always bright: it is clear at once that the widget is in the resize mode
+        winOutline.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Colors.White, BlurRadius = 14, ShadowDepth = 0, Opacity = 0.9 };
         winOutline.IsHitTestVisible = false;
         winFrame.Children.Add(winOutline);
-        winFrame.MouseEnter += delegate { winOutline.BorderBrush = brBright; };
-        winFrame.MouseLeave += delegate { winOutline.BorderBrush = brFaint; };
+        winDone = new Border();
+        winDone.Background = Brushes.White;
+        winDone.CornerRadius = new CornerRadius(14);
+        winDone.Padding = new Thickness(20, 7, 20, 7);
+        winDone.HorizontalAlignment = HorizontalAlignment.Center;
+        winDone.VerticalAlignment = VerticalAlignment.Bottom;
+        winDone.Margin = new Thickness(0, 0, 0, 18);
+        winDone.Cursor = Cursors.Hand;
+        winDone.Child = new TextBlock { Text = L("Done"), Foreground = Brushes.Black, FontWeight = FontWeights.Bold, FontSize = 14 };
+        winDone.MouseLeftButtonUp += delegate (object s6, MouseButtonEventArgs e6) { e6.Handled = true; SetMode("none"); };
+        winFrame.Children.Add(winDone);
+        winFrame.MouseEnter += delegate { winOutline.BorderThickness = new Thickness(7); };
+        winFrame.MouseLeave += delegate { winOutline.BorderThickness = new Thickness(5); };
         string[] edges = { "L", "R", "T", "B", "TL", "TR", "BL", "BR" };
         foreach (string e in edges) winFrame.Children.Add(WinThumb(e));
-        // noticeable arrows on all sides and in the corners (they twitch outward while the resize mode is on)
-        AddArrow(winFrame, 0, HorizontalAlignment.Right, VerticalAlignment.Center, new Thickness(0, 0, 14, 0));
-        AddArrow(winFrame, 180, HorizontalAlignment.Left, VerticalAlignment.Center, new Thickness(14, 0, 0, 0));
-        AddArrow(winFrame, 270, HorizontalAlignment.Center, VerticalAlignment.Top, new Thickness(0, 14, 0, 0));
-        AddArrow(winFrame, 90, HorizontalAlignment.Center, VerticalAlignment.Bottom, new Thickness(0, 0, 0, 14));
-        AddArrow(winFrame, 225, HorizontalAlignment.Left, VerticalAlignment.Top, new Thickness(8, 8, 0, 0));
-        AddArrow(winFrame, 315, HorizontalAlignment.Right, VerticalAlignment.Top, new Thickness(0, 8, 8, 0));
-        AddArrow(winFrame, 135, HorizontalAlignment.Left, VerticalAlignment.Bottom, new Thickness(8, 0, 0, 8));
-        AddArrow(winFrame, 45, HorizontalAlignment.Right, VerticalAlignment.Bottom, new Thickness(0, 0, 8, 8));
         rg.Children.Add(winFrame);
 
         // the card: the strip, the tab and (above the windows) the whole widget react to the mouse here
@@ -2647,7 +2795,8 @@ class MusicWidget
 
         // the resize button of the bottom row
         sizeBtn.Content = Fit(ResizeIcon(), 6);
-        sizeBtn.Click += delegate { ToggleMode("win"); };
+        sizeBtn.Visibility = Visibility.Collapsed;   // the resize button is in the settings now
+        sizeBtn.IsHitTestVisible = false;
 
         // style plate (over the preview): square, vinyl record, CD on a translucent panel like the volume one
         styleBar = new Border();
@@ -2784,7 +2933,7 @@ class MusicWidget
         miniBase = new SolidColorBrush(Color.FromRgb(43, 43, 43));
 
         // the strip: small cover, title and artist
-        pillView = new Grid();
+        pillView = new Grid(); pillView.Name = "PillView";
         pillView.Margin = new Thickness(8, 6, 14, 6);
         pillView.IsHitTestVisible = false;
         pillView.Visibility = Visibility.Collapsed;
@@ -2873,7 +3022,7 @@ class MusicWidget
         ((Grid)win.Content).Children.Add(plateBar);
 
         // the tab: just the cover (dimmed while nothing plays)
-        tabView = new Grid();
+        tabView = new Grid(); tabView.Name = "TabView";
         tabView.Margin = new Thickness(5);
         tabView.IsHitTestVisible = false;
         tabView.Visibility = Visibility.Collapsed;
@@ -2914,6 +3063,16 @@ class MusicWidget
     }
 
     // shows the right content for the state (full widget / strip / tab)
+    // the strip and the tab layers may never stay above the buttons of the full widget
+    void EnforceDockLayers()
+    {
+        if (pillView == null || tabView == null) return;
+        Visibility pv = dock == 1 ? Visibility.Visible : Visibility.Collapsed;
+        Visibility tv = dock == 2 ? Visibility.Visible : Visibility.Collapsed;
+        if (pillView.Visibility != pv) pillView.Visibility = pv;
+        if (tabView.Visibility != tv) tabView.Visibility = tv;
+    }
+
     void ApplyDockView()
     {
         if (pillView == null || appliedDock == dock) return;
@@ -3131,14 +3290,13 @@ class MusicWidget
     // released close to a screen edge (the whole widget or the strip): it docks there as a small tab
     bool TrySnap()
     {
-        if (!floating) return false;
+        if (!floating || num["snapSides"] != 1) return false;   // docking to the sides is off unless the user turns it on
         Rect wa = SystemParameters.WorkArea;
         int oL = (int)(PadL * scale), oT = (int)(PadT * scale);
         int vx = px + oL, vy = py + oT, vw = (int)(EffW() * scale), vh = (int)(EffH() * scale);
         double[] d = { vx - wa.Left * scale, wa.Right * scale - (vx + vw), vy - wa.Top * scale, wa.Bottom * scale - (vy + vh) };
         int best = 0;
-        int lastSide = num["snapTop"] == 1 ? 3 : 2;
-        for (int i = 1; i < lastSide; i++) if (d[i] < d[best]) best = i;   // left, right and top (not the bottom: you could not put the widget there)
+        for (int i = 1; i < 2; i++) if (d[i] < d[best]) best = i;   // only the left and the right side (no docking to the top or the bottom)
         if (d[best] > 3 * scale) return false;   // it docks only when it really touches the edge of the screen
         int cx = vx + vw / 2, cy = vy + vh / 2;
         SetMode("none");
@@ -3174,6 +3332,7 @@ class MusicWidget
         }
         pressCx = Desk.CursorX(); pressCy = Desk.CursorY();
         pressPx = px; pressPy = py;
+        if (clickAll) return;   // everything is click-through: only the right click on the cover (the menu) works
         pressing = true; pressDrag = false; pressFree = dock == 1;
         downClicks = e.ClickCount;
         root.CaptureMouse();
@@ -3187,6 +3346,7 @@ class MusicWidget
         if (dock == 0)
         {
             if (e.LeftButton != MouseButtonState.Pressed && !pressDrag) { pressing = false; return; }
+            if (e.LeftButton != MouseButtonState.Pressed && pressDrag) { pressing = false; pressDrag = false; root.ReleaseMouseCapture(); EndMove(true); return; }
             if (!pressDrag)
             {
                 if (Math.Abs(dx) + Math.Abs(dy) < 5 * scale) return;
@@ -3306,6 +3466,7 @@ class MusicWidget
     // "always" = three seconds after the mouse left the widget (a click opens it); no strip or tab outside the floating mode
     void DockTick(bool overWidget, long now)
     {
+        EnforceDockLayers();
         bool playingNow = playState == "playing";
         if (playingNow) { wasPlaying = true; pausedSince = 0; }
         else if (wasPlaying && pausedSince == 0) pausedSince = now;
@@ -4013,12 +4174,57 @@ class MusicWidget
         Desk.ClickThru(hwnd, on);
     }
 
+    // what the widget thinks of itself, and which element would get a click at the middle of every button (for the log)
+    void DumpState(string why)
+    {
+        try
+        {
+            IInputElement cap = Mouse.Captured;
+            string capName = cap == null ? "none" : cap.GetType().Name + ":" + ((cap as FrameworkElement) != null ? ((FrameworkElement)cap).Name : "");
+            Log("state [" + why + "]: floating=" + floating + " dock=" + dock + " mode=" + mode + " moving=" + moving + " pressing=" + pressing
+                + " pressDrag=" + pressDrag + " ctOn=" + ctOn + " clickAll=" + clickAll + " editingVol=" + editingVol + " fromTab=" + fromTab
+                + " captured=" + capName + " win=" + win.Width + "x" + win.Height + " enabled=" + win.IsEnabled + " inner=" + innerGrid.Visibility
+                + "/" + innerGrid.IsHitTestVisible + "/" + innerGrid.IsEnabled + " pill=" + pillView.Visibility + " tab=" + tabView.Visibility + " eq=" + eqLayer.Visibility);
+            foreach (string k in BtnKeys)
+            {
+                FrameworkElement b = btnMap[k];
+                Point c = b.TranslatePoint(new Point(b.ActualWidth / 2, b.ActualHeight / 2), (UIElement)win.Content);
+                string chain = "";
+                DependencyObject d = VisibleHit(c);
+                for (int i = 0; d != null && i < 9; i++)
+                {
+                    FrameworkElement fe = d as FrameworkElement;
+                    chain += d.GetType().Name + (fe != null && fe.Name != "" ? "(" + fe.Name + ")" : "") + " < ";
+                    d = VisualTreeHelper.GetParent(d);
+                }
+                Log("  button " + k + " (" + (int)c.X + "," + (int)c.Y + ") gets the click: " + chain);
+            }
+        }
+        catch (Exception ex) { Log("state dump failed: " + ex.Message); }
+    }
+
     // is the cursor over something of the widget that reacts to the mouse?
+    // what is really under the point: collapsed or hidden elements (with all their children) and elements that do not take the mouse are skipped.
+    // (The plain VisualTreeHelper.HitTest also sees a collapsed layer with the size it had before, e.g. the hidden tab, and takes it for the top element.)
+    DependencyObject VisibleHit(Point p)
+    {
+        DependencyObject found = null;
+        VisualTreeHelper.HitTest((Visual)win.Content,
+            delegate (DependencyObject o)
+            {
+                UIElement ue = o as UIElement;
+                if (ue != null && (!ue.IsVisible || !ue.IsHitTestVisible)) return HitTestFilterBehavior.ContinueSkipSelfAndChildren;
+                return HitTestFilterBehavior.Continue;
+            },
+            delegate (HitTestResult res) { found = res.VisualHit; return HitTestResultBehavior.Stop; },
+            new PointHitTestParameters(p));
+        return found;
+    }
+
     bool OverInteractive(Point p)
     {
-        HitTestResult r = VisualTreeHelper.HitTest((Visual)win.Content, p);
-        if (r == null) return false;
-        DependencyObject d = r.VisualHit;
+        DependencyObject d = VisibleHit(p);
+        if (d == null) return false;
         while (d != null)
         {
             if (d is System.Windows.Controls.Primitives.ButtonBase || d is Thumb || d is Slider || d is System.Windows.Controls.Primitives.ScrollBar || d is TextBox) return true;
@@ -4027,6 +4233,7 @@ class MusicWidget
             if (d == root && (floating || dock != 0)) return true;   // above the windows the widget is solid: it can be grabbed anywhere
             if (d == styleBar && styleBar.IsHitTestVisible) return true;
             if (d == plateBar && plateBar.Visibility == Visibility.Visible) return true;
+            if (d == winDone) return true;
             if (d == volPanel && volZone.Opacity > 0.3) return true;
             d = (d is Visual) ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
         }
@@ -4039,7 +4246,23 @@ class MusicWidget
         try
         {
             if (hwnd == IntPtr.Zero) return;
-            if (clickAll) { SetCt(true); VirtualHover(false); return; }
+            if (clickAll)
+            {
+                // everything is click-through, except the cover of the strip or the tab: a right click on it opens the menu to turn this off
+                bool overCover = false;
+                if (dock == 1 || dock == 2)
+                {
+                    Point q = win.PointFromScreen(new Point(Desk.CursorX(), Desk.CursorY()));
+                    FrameworkElement ce = dock == 1 ? (FrameworkElement)pillCover : tabCover;
+                    if (ce.IsVisible && ce.ActualWidth > 0)
+                    {
+                        Rect rr = ce.TransformToAncestor((Visual)win.Content).TransformBounds(new Rect(0, 0, ce.ActualWidth, ce.ActualHeight));
+                        overCover = rr.Contains(q);
+                    }
+                }
+                SetCt(!overCover); VirtualHover(false);
+                return;
+            }
             if (moving || editingVol || Desk.AnyMouseButtonDown()) return;   // never switch in the middle of a click or drag
             int cx = Desk.CursorX(), cy = Desk.CursorY();
             Point p = win.PointFromScreen(new Point(cx, cy));
@@ -4143,7 +4366,7 @@ class MusicWidget
                 }
                 extWant = ComputeExtWant();
                 bool extOk = ExtCoverUsable(p.Title);
-                if (extOk) StartExtCover();
+                if (extOk) { if (extShown && extWant > extDecodedWant * 1.2) extLoadedSerial = -1; StartExtCover(); }   // a sharper decode of the same bytes when the picture got bigger
                 else if (extShown)
                 {
                     // the extension went quiet (removed, switched off, browser closed): back to the picture from Windows
@@ -4152,6 +4375,12 @@ class MusicWidget
                     coverTries = 0; coverWatch = 90;
                 }
                 if (extOk) { }
+                else if (coverBmp == null && coverTries >= 20 && coverTries < 240)
+                {
+                    // Windows gave no picture (sometimes it does not at first): keep looking, slowly, for a few minutes
+                    coverTries++;
+                    if (coverTries % 4 == 0) await LoadCover(p);
+                }
                 else if (coverBmp == null && coverTries < 20)
                 {
                     coverTries++;
@@ -4212,8 +4441,8 @@ class MusicWidget
 {
   "manifest_version": 3,
   "name": "Music Widget Cover",
-  "version": "1.3.0",
-  "description": "Sends the current track and a fitting cover from your browser music player (YouTube Music, Spotify, Yandex Music, Apple Music, Deezer, VK, SoundCloud) to the Music Widget running on your own computer.",
+  "version": "1.4.0",
+  "description": "Sends the current track and a fitting cover from your browser music player (YouTube Music, YouTube, Spotify, Yandex Music, Apple Music, Deezer, VK, SoundCloud) to the Music Widget running on your own computer.",
   "icons": {
     "16": "icon16.png",
     "48": "icon48.png",
@@ -4249,7 +4478,8 @@ class MusicWidget
         "https://www.deezer.com/*",
         "https://vk.com/*",
         "https://vk.ru/*",
-        "https://soundcloud.com/*"
+        "https://soundcloud.com/*",
+        "https://www.youtube.com/*"
       ],
       "js": [
         "content-main.js"
@@ -4270,7 +4500,8 @@ class MusicWidget
         "https://www.deezer.com/*",
         "https://vk.com/*",
         "https://vk.ru/*",
-        "https://soundcloud.com/*"
+        "https://soundcloud.com/*",
+        "https://www.youtube.com/*"
       ],
       "js": [
         "content-bridge.js"
@@ -4291,12 +4522,12 @@ var BASE = 'http://127.0.0.1:47615';
 var busy = false;
 var failKey = '', failTime = 0;
 
-chrome.runtime.onMessage.addListener(function (m) {
+chrome.runtime.onMessage.addListener(function (m, sender) {
   if (!m || m.type !== 'cover' || !m.msg) return;
-  heartbeat(m.msg);
+  heartbeat(m.msg, sender && sender.tab ? sender.tab.id : -1);
 });
 
-async function heartbeat(msg) {
+async function heartbeat(msg, tabId) {
   try {
     var r = await fetch(BASE + '/cover', {
       method: 'POST',
@@ -4305,6 +4536,10 @@ async function heartbeat(msg) {
     });
     if (!r.ok) return;
     var j = await r.json();
+    if (j && typeof j.keep === 'boolean' && tabId >= 0) {
+      // the widget's setting "do not ask 'Continue?'" goes on to the page
+      try { chrome.tabs.sendMessage(tabId, { type: 'ctl', keep: j.keep }, function () { void chrome.runtime.lastError; }); } catch (e) { /* the tab is gone */ }
+    }
     if (!j || !j.need || busy) return;
     var want = j.want | 0 || 320;
     var key = (msg.title || '') + '|' + want;
@@ -4405,9 +4640,11 @@ async function sendImage(msg, want) {
 """";
 
     static readonly string ExtFileMain = """"
-// Runs inside the YouTube Music page: reads the track that the page itself announces to the system (Media Session)
-// and passes it on to content-bridge.js. It changes nothing on the page.
+// Runs inside the music page (YouTube Music, YouTube, Spotify, ...): reads the track that the page itself announces to the system
+// (Media Session) and passes it on to content-bridge.js. On YouTube it can also keep the "Continue?" question away.
 (function () {
+  var keepAlive = true;   // the widget can switch this off
+
   function absolute(u) {
     try { return new URL(u, location.href).href; } catch (e) { return ''; }
   }
@@ -4437,19 +4674,69 @@ async function sendImage(msg, want) {
     }, location.origin);
   }
 
+  // the page announces a new track: tell the widget at once (the timers of a hidden tab are slowed down by the browser)
+  try {
+    var ms0 = navigator.mediaSession;
+    var desc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(ms0), 'metadata');
+    if (desc && desc.get && desc.set) {
+      Object.defineProperty(ms0, 'metadata', {
+        configurable: true,
+        get: function () { return desc.get.call(ms0); },
+        set: function (v) { desc.set.call(ms0, v); setTimeout(send, 0); }
+      });
+    }
+  } catch (e) { /* the page keeps working without it: the timer below still reports */ }
+
+  window.addEventListener('message', function (e) {
+    if (e.source !== window) return;
+    var d = e.data;
+    if (d && d.source === 'music-widget-ctl') keepAlive = !!d.keep;
+  });
+
+  // the question "still watching / continue?" of YouTube: only dialogs that really ask this are answered
+  var asks = /(still (watching|listening)|continue (watching|listening|playing)|are you (still )?there|продолжить (воспроизведение|просмотр|прослушивание)|вы (ещё|еще) здесь|(музыка|видео) (остановлен|приостановлен))/i;
+  var yes = /^(continue|yes|ok|продолжить|да)/i;
+
+  function answerContinue() {
+    var dialogs = document.querySelectorAll('ytmusic-you-there-renderer, yt-confirm-dialog-renderer, ytmusic-confirm-dialog-renderer');
+    for (var i = 0; i < dialogs.length; i++) {
+      var dlg = dialogs[i];
+      if (!asks.test(dlg.textContent || '')) continue;
+      var buttons = dlg.querySelectorAll('button, yt-button-renderer, tp-yt-paper-button');
+      for (var j = 0; j < buttons.length; j++) {
+        if (yes.test((buttons[j].textContent || '').trim())) { buttons[j].click(); return; }
+      }
+      var c = dlg.querySelector('#confirm-button');
+      if (c) c.click();
+    }
+  }
+
   send();
   setInterval(send, 1500);
+  document.addEventListener('visibilitychange', send);
+  setInterval(function () {
+    if (!keepAlive) return;
+    try { window._lact = Date.now(); } catch (e) { /* not available */ }   // "the user was active just now" for YouTube
+    answerContinue();
+  }, 5000);
 })();
 """";
 
     static readonly string ExtFileBridge = """"
-// Receives the message from content-main.js (same page) and hands it to the extension's background script.
+// Receives the message from content-main.js (same page) and hands it to the extension's background script,
+// and passes the widget's settings the other way round.
 window.addEventListener('message', function (e) {
   if (e.source !== window) return;
   var d = e.data;
   if (!d || d.source !== 'music-widget-cover' || !d.msg) return;
   try { chrome.runtime.sendMessage({ type: 'cover', msg: d.msg }); } catch (err) { /* the extension was reloaded: ignore */ }
 });
+
+try {
+  chrome.runtime.onMessage.addListener(function (m) {
+    if (m && m.type === 'ctl') window.postMessage({ source: 'music-widget-ctl', keep: !!m.keep }, location.origin);
+  });
+} catch (err) { /* the extension was reloaded: ignore */ }
 """";
 
     const string ExtIcon16 = "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAe0lEQVR4nGNkQAJWahb/GYgAx26dYISxGUnRiM0gJnI0IgNGQrZva5nAwMDAwOBVU4BVnoVYm2AGoRtGtAG4XEF0GODyAsWBiNULyP4lBDBcQIpmDANI1YzVBRQZgCukcYkzMDAwMCFnDGyK8Wk+dusEI8WZCcV2crIzAMDPKS1Zt12yAAAAAElFTkSuQmCC";
@@ -4503,6 +4790,7 @@ window.addEventListener('message', function (e) {
     byte[] extImgBytes; string extImgTitleN = ""; int extImgWant;
     long extImgSerial, extLoadedSerial = -1, extBadSerial = -2;
     bool extShown, extBusy;
+    int extDecodedWant;
 
     // the edges where the extension picks another picture (a video frame: up to 160 the small one; a square cover: the size in the address)
     static readonly int[] WantEdges = { 91, 160, 182, 285, 388, 571, 857 };
@@ -4612,8 +4900,8 @@ window.addEventListener('message', function (e) {
             extTick = Environment.TickCount64;
         }
         string tn = NormTitle(extTitle);
-        bool need = tn != "" && (extImgBytes == null || extImgTitleN != tn || WantBucket(extImgWant) != WantBucket(extWant));
-        return "{\"want\":" + extWant + ",\"need\":" + (need ? "true" : "false") + "}";
+        bool need = tn != "" && (extImgBytes == null || extImgTitleN != tn || (WantBucket(extImgWant) < WantBucket(extWant) && extImgWant * 1.15 < extWant));   // only when the picture is too small (a bigger one is shrunk, never fetched again)
+        return "{\"want\":" + extWant + ",\"need\":" + (need ? "true" : "false") + ",\"keep\":" + (num["keepAwake"] == 1 ? "true" : "false") + "}";
     }
 
     void ExtOnImage(byte[] body, string titleOfImage, int want)
@@ -4685,7 +4973,7 @@ window.addEventListener('message', function (e) {
             lastCoverBytes = bytes; lastCoverType = "image/jpeg";
             coverBmp = bmp;
             coverSum = "ext:" + ser;
-            extLoadedSerial = ser; extShown = true;
+            extLoadedSerial = ser; extShown = true; extDecodedWant = extWant;
             appliedFit = (int)num["coverFit"];
             ApplyCoverBrush();
             Log("cover from the extension: " + bmp.PixelWidth + "x" + bmp.PixelHeight + ", " + bytes.Length + " bytes, wanted " + extWant);
@@ -5033,6 +5321,22 @@ window.addEventListener('message', function (e) {
         { "Browser extension: open the folder", "\u0420\u0430\u0441\u0448\u0438\u0440\u0435\u043D\u0438\u0435 \u0434\u043B\u044F \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0430: \u043E\u0442\u043A\u0440\u044B\u0442\u044C \u043F\u0430\u043F\u043A\u0443" },
         { "Chrome: chrome://extensions, turn on Developer mode, Load unpacked, choose this folder. It improves the covers (YouTube Music, Spotify, Yandex Music, Apple Music, Deezer, VK, SoundCloud in the browser).", "Chrome: chrome://extensions, \u0432\u043A\u043B\u044E\u0447\u0438\u0442\u0435 \u0440\u0435\u0436\u0438\u043C \u0440\u0430\u0437\u0440\u0430\u0431\u043E\u0442\u0447\u0438\u043A\u0430, \u00AB\u0417\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C \u0440\u0430\u0441\u043F\u0430\u043A\u043E\u0432\u0430\u043D\u043D\u043E\u0435 \u0440\u0430\u0441\u0448\u0438\u0440\u0435\u043D\u0438\u0435\u00BB, \u0432\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u044D\u0442\u0443 \u043F\u0430\u043F\u043A\u0443. \u0423\u043B\u0443\u0447\u0448\u0430\u0435\u0442 \u043E\u0431\u043B\u043E\u0436\u043A\u0438 (YouTube Music, Spotify, \u042F\u043D\u0434\u0435\u043A\u0441 \u041C\u0443\u0437\u044B\u043A\u0430, Apple Music, Deezer, VK, SoundCloud \u0432 \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0435)." },
         { "Could not create the folder (see the log).", "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043E\u0437\u0434\u0430\u0442\u044C \u043F\u0430\u043F\u043A\u0443 (\u0441\u043C\u043E\u0442\u0440\u0438\u0442\u0435 \u043B\u043E\u0433)." },
+        { "Write state to log", "\u0417\u0430\u043F\u0438\u0441\u0430\u0442\u044C \u0441\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u0432 \u043B\u043E\u0433" },
+        { "Advanced settings", "\u0420\u0430\u0441\u0448\u0438\u0440\u0435\u043D\u043D\u044B\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438" },
+        { "Snap to screen corners", "\u041F\u0440\u0438\u043B\u0438\u043F\u0430\u043D\u0438\u0435 \u043A \u0443\u0433\u043B\u0430\u043C \u044D\u043A\u0440\u0430\u043D\u0430" },
+        { "General", "\u041E\u0431\u0449\u0435\u0435" },
+        { "Look and cover", "\u0412\u043D\u0435\u0448\u043D\u0438\u0439 \u0432\u0438\u0434 \u0438 \u043E\u0431\u043B\u043E\u0436\u043A\u0430" },
+        { "Behavior", "\u041F\u043E\u0432\u0435\u0434\u0435\u043D\u0438\u0435" },
+        { "Buttons and layouts", "\u041A\u043D\u043E\u043F\u043A\u0438 \u0438 \u0448\u0430\u0431\u043B\u043E\u043D\u044B" },
+        { "Browser extension", "\u0420\u0430\u0441\u0448\u0438\u0440\u0435\u043D\u0438\u0435 \u0434\u043B\u044F \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0430" },
+        { "Keep YouTube from asking Continue (browser extension)", "\u041D\u0435 \u0434\u0430\u0432\u0430\u0442\u044C YouTube \u0441\u043F\u0440\u0430\u0448\u0438\u0432\u0430\u0442\u044C \u00AB\u041F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C?\u00BB (\u0440\u0430\u0441\u0448\u0438\u0440\u0435\u043D\u0438\u0435 \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0430)" },
+        { "Done", "\u0413\u043E\u0442\u043E\u0432\u043E" },
+        { "Resize the widget (drag the white frame)", "\u0418\u0437\u043C\u0435\u043D\u0438\u0442\u044C \u0440\u0430\u0437\u043C\u0435\u0440 \u0432\u0438\u0434\u0436\u0435\u0442\u0430 (\u0442\u044F\u043D\u0438\u0442\u0435 \u0437\u0430 \u0431\u0435\u043B\u0443\u044E \u0440\u0430\u043C\u043A\u0443)" },
+        { "When you are done, press Done on the widget (or Esc).", "\u041A\u043E\u0433\u0434\u0430 \u0437\u0430\u043A\u043E\u043D\u0447\u0438\u0442\u0435, \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \u00AB\u0413\u043E\u0442\u043E\u0432\u043E\u00BB \u043D\u0430 \u0432\u0438\u0434\u0436\u0435\u0442\u0435 (\u0438\u043B\u0438 Esc)." },
+        { "Saved", "\u0421\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u043E" },
+        { "Delete the saved layout", "\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u0443\u044E \u0440\u0430\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0443" },
+        { "Diagnostics", "\u0414\u0438\u0430\u0433\u043D\u043E\u0441\u0442\u0438\u043A\u0430" },
+        { "Show the log file", "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0444\u0430\u0439\u043B \u043B\u043E\u0433\u0430" },
         { "Developer settings", "\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u0440\u0430\u0437\u0440\u0430\u0431\u043E\u0442\u0447\u0438\u043A\u0430" },
         { "Fold to a strip: ", "\u0421\u0432\u043E\u0440\u0430\u0447\u0438\u0432\u0430\u0442\u044C \u0432 \u043F\u043E\u043B\u043E\u0441\u043A\u0443: " },
         { "never", "\u043D\u0438\u043A\u043E\u0433\u0434\u0430" },
@@ -5110,8 +5414,8 @@ window.addEventListener('message', function (e) {
     {
         if (string.IsNullOrEmpty(t)) return false;
         string[] parts = t.Split(';');
-        if (parts.Length != 1 + BtnKeys.Length * 4) return false;
-        double[] v = new double[parts.Length];
+        if (parts.Length != 1 + BtnKeys.Length * 4 && parts.Length != 1 + 7 * 4) return false;   // (older templates had the resize button too: its numbers are skipped)
+        double[] v = new double[parts.Length];   // v[0] is the width of the widget
         for (int i = 0; i < parts.Length; i++)
             if (!double.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out v[i])) return false;
         double dx = (num["w"] - v[0]) / 2;   // the widget grows to the right: the buttons keep their place relative to the center
@@ -5132,22 +5436,213 @@ window.addEventListener('message', function (e) {
         row.Margin = new Thickness(0, 2, 0, 2);
         TextBlock t = MakeText(L("Slot ") + n, false);
         t.Width = 70; t.VerticalAlignment = VerticalAlignment.Center;
-        Button sv = new Button(); sv.Content = L("Save"); sv.Margin = new Thickness(0, 0, 6, 0); sv.MinWidth = 80;
+        Button sv = new Button(); sv.Margin = new Thickness(0, 0, 6, 0); sv.MinWidth = 110;
         Button ld = new Button(); ld.Content = L("Load"); ld.MinWidth = 80;
-        TextBlock mark = new TextBlock();
-        mark.FontSize = 16; mark.FontWeight = FontWeights.Bold; mark.Margin = new Thickness(8, 0, 0, 0); mark.VerticalAlignment = VerticalAlignment.Center;
-        Action showMark = delegate
+        Button del = new Button(); del.Content = "\u2717"; del.Margin = new Thickness(6, 0, 0, 0); del.MinWidth = 30; del.FontWeight = FontWeights.Bold;
+        del.ToolTip = L("Delete the saved layout");
+        Action refresh = delegate
         {
             bool has = str.ContainsKey(key) && str[key] != "";
+            sv.Content = has ? L("Saved") : L("Save");
             ld.IsEnabled = has;
-            mark.Text = has ? "\u2713" : "\u2717";
-            mark.Foreground = has ? Brushes.LimeGreen : Brushes.IndianRed;
+            del.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
         };
-        showMark();
-        sv.Click += delegate { str[key] = SaveSlotText(); SaveCfg(); showMark(); };
+        refresh();
+        sv.Click += delegate { str[key] = SaveSlotText(); SaveCfg(); refresh(); };
         ld.Click += delegate { if (LoadSlotText(str.ContainsKey(key) ? str[key] : "")) { Apply(); SaveCfg(); } };
-        row.Children.Add(t); row.Children.Add(sv); row.Children.Add(ld); row.Children.Add(mark);
+        del.Click += delegate { str[key] = ""; SaveCfg(); refresh(); };
+        row.Children.Add(t); row.Children.Add(sv); row.Children.Add(ld); row.Children.Add(del);
         sp.Children.Add(row);
+    }
+
+    // the frame of a settings window: an own title bar in the style of the settings instead of the white system one
+    void ShellInto(Window w, string heading, UIElement content, out Border outer, out Border sep)
+    {
+        ScrollViewer sv = new ScrollViewer();
+        sv.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+        sv.Content = content;
+        Grid.SetRow(sv, 1);
+
+        // own title bar in the style of the settings instead of the white system one
+        Grid rootGrid = new Grid();
+        rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        Grid titleBar = new Grid();
+        titleBar.Height = 38;
+        titleBar.Background = Brushes.Transparent;
+        System.Windows.Controls.Image titleIcon = new System.Windows.Controls.Image();
+        titleIcon.Source = GearIcon();
+        titleIcon.Width = 22; titleIcon.Height = 22;
+        titleIcon.HorizontalAlignment = HorizontalAlignment.Left;
+        titleIcon.Margin = new Thickness(12, 0, 0, 0);
+        RenderOptions.SetBitmapScalingMode(titleIcon, BitmapScalingMode.HighQuality);
+        TextBlock titleText = new TextBlock();
+        titleText.Text = heading;
+        titleText.FontSize = 13; titleText.FontWeight = FontWeights.SemiBold;
+        titleText.VerticalAlignment = VerticalAlignment.Center;
+        titleText.Margin = new Thickness(42, 0, 0, 0);
+        Border closeBox = new Border();
+        closeBox.Width = 46;
+        closeBox.HorizontalAlignment = HorizontalAlignment.Right;
+        closeBox.Background = Brushes.Transparent;
+        closeBox.Cursor = System.Windows.Input.Cursors.Hand;
+        TextBlock closeGlyph = new TextBlock();
+        closeGlyph.FontFamily = new System.Windows.Media.FontFamily("Segoe MDL2 Assets");
+        closeGlyph.Text = "\uE8BB"; closeGlyph.FontSize = 11;
+        closeGlyph.HorizontalAlignment = HorizontalAlignment.Center;
+        closeGlyph.VerticalAlignment = VerticalAlignment.Center;
+        closeBox.Child = closeGlyph;
+        closeBox.MouseEnter += delegate { closeBox.Background = new SolidColorBrush(Color.FromArgb(150, 220, 50, 50)); };
+        closeBox.MouseLeave += delegate { closeBox.Background = Brushes.Transparent; };
+        closeBox.MouseLeftButtonUp += delegate { w.Close(); };
+        System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(closeBox, true);
+        sep = new Border();
+        sep.Height = 1;
+        sep.VerticalAlignment = VerticalAlignment.Bottom;
+        titleBar.Children.Add(titleIcon);
+        titleBar.Children.Add(titleText);
+        titleBar.Children.Add(sep);
+        titleBar.Children.Add(closeBox);
+        Grid.SetRow(titleBar, 0);
+        rootGrid.Children.Add(titleBar);
+        rootGrid.Children.Add(sv);
+        outer = new Border();
+        outer.BorderThickness = new Thickness(1);
+        outer.Child = rootGrid;
+        w.WindowStyle = WindowStyle.None;
+        System.Windows.Shell.WindowChrome.SetWindowChrome(w, new System.Windows.Shell.WindowChrome
+        {
+            CaptionHeight = 38,
+            ResizeBorderThickness = new Thickness(0),
+            GlassFrameThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(0),
+            UseAeroCaptionButtons = false
+        });
+        w.Icon = GearIcon();
+        w.Content = outer;
+    }
+
+    Window advWin;
+    Border advOuter, advSep;
+
+    // the advanced settings: a window of their own (it can be closed), as wide as the settings
+    // the small menu of the widget (in its own style) for a right click on the strip or the tab: settings and click-through
+    Window stripMenu;
+
+    void ShowStripMenu()
+    {
+        if (stripMenu != null) { stripMenu.Close(); return; }
+        SolidColorBrush rbb = root.Background as SolidColorBrush;
+        Color bc = rbb != null ? Color.FromRgb(rbb.Color.R, rbb.Color.G, rbb.Color.B) : Color.FromRgb(40, 40, 40);
+        SolidColorBrush fg = title.Foreground as SolidColorBrush;
+        if (fg == null) fg = Brushes.White;
+        Window m = new Window();
+        m.WindowStyle = WindowStyle.None;
+        m.AllowsTransparency = true;
+        m.Background = Brushes.Transparent;
+        m.ShowInTaskbar = false;
+        m.Topmost = true;
+        m.ResizeMode = ResizeMode.NoResize;
+        m.SizeToContent = SizeToContent.WidthAndHeight;
+        m.WindowStartupLocation = WindowStartupLocation.Manual;
+        Border box = new Border();
+        box.Background = new SolidColorBrush(bc);
+        box.BorderBrush = new SolidColorBrush(Color.FromArgb(90, fg.Color.R, fg.Color.G, fg.Color.B));
+        box.BorderThickness = new Thickness(1);
+        box.CornerRadius = new CornerRadius(Math.Max(8, Math.Min(16, num["radius"] / 2)));
+        box.Padding = new Thickness(6);
+        box.Margin = new Thickness(10);
+        box.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 12, ShadowDepth = 2, Opacity = 0.5 };
+        StackPanel items = new StackPanel();
+        Action<string, Action> add = delegate (string text, Action act)
+        {
+            Border it = new Border();
+            it.CornerRadius = new CornerRadius(8);
+            it.Padding = new Thickness(16, 9, 16, 9);
+            it.Background = Brushes.Transparent;
+            it.Cursor = Cursors.Hand;
+            TextBlock t = new TextBlock();
+            t.Text = text; t.Foreground = fg; t.FontSize = 14;
+            it.Child = t;
+            it.MouseEnter += delegate { it.Background = new SolidColorBrush(Color.FromArgb(45, fg.Color.R, fg.Color.G, fg.Color.B)); };
+            it.MouseLeave += delegate { it.Background = Brushes.Transparent; };
+            it.MouseLeftButtonUp += delegate { m.Close(); act(); };
+            items.Children.Add(it);
+        };
+        add(L("Settings"), delegate { ShowSettings(); });
+        add((clickAll ? "\u2713  " : "") + L("Click through everything"), delegate { clickAll = !clickAll; ApplyClickThru(); });
+        box.Child = items;
+        m.Content = box;
+        double mx = Desk.CursorX() / scale, my = Desk.CursorY() / scale;
+        Rect wa = SystemParameters.WorkArea;
+        m.Left = Math.Min(mx - 10, wa.Right - 230);
+        m.Top = Math.Min(my - 10, wa.Bottom - 120);
+        m.Deactivated += delegate { m.Close(); };
+        m.KeyDown += delegate (object s4, KeyEventArgs e4) { if (e4.Key == Key.Escape) m.Close(); };
+        m.Closed += delegate { stripMenu = null; };
+        stripMenu = m;
+        m.Show();
+        m.Activate();
+    }
+
+    void ShowAdvanced(StackPanel content)
+    {
+        if (advWin != null) { advWin.Activate(); return; }
+        Window w = new Window();
+        w.Title = L("Advanced settings");
+        w.Resources[typeof(CheckBox)] = CircleCheckStyle();
+        w.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = ScrollStyle();
+        w.Width = 560;
+        w.SizeToContent = SizeToContent.Height;
+        w.MaxHeight = SystemParameters.WorkArea.Height - 20;
+        w.ResizeMode = ResizeMode.NoResize;
+        w.Topmost = true;
+        w.WindowStartupLocation = WindowStartupLocation.Manual;
+        Rect wa = SystemParameters.WorkArea;
+        double lx = setWin != null ? setWin.Left + setWin.Width + 12 : (wa.Width - 560) / 2;
+        if (lx + 560 > wa.Right) lx = Math.Max(wa.Left, (setWin != null ? setWin.Left : wa.Left) - 560 - 12);
+        w.Left = lx;
+        w.Top = setWin != null ? setWin.Top : wa.Top + 40;
+        StackPanel holder = new StackPanel();
+        holder.Margin = new Thickness(14);
+        holder.Children.Add(content);
+        Border o, sp2;
+        ShellInto(w, L("Advanced settings"), holder, out o, out sp2);
+        advOuter = o; advSep = sp2;
+        w.Closed += delegate { holder.Children.Clear(); advWin = null; };
+        advWin = w;
+        ThemeSettings();
+        w.Show();
+    }
+
+    // a section of the settings as a card: a frame, a heading and a line under it
+    Border SectionCard(string head, StackPanel content)
+    {
+        Brush edge = new SolidColorBrush(Color.FromArgb(110, 128, 128, 128));
+        Border card = new Border();
+        card.BorderThickness = new Thickness(1);
+        card.BorderBrush = edge;
+        card.Background = new SolidColorBrush(Color.FromArgb(26, 128, 128, 128));
+        card.CornerRadius = new CornerRadius(8);
+        card.Padding = new Thickness(12, 8, 12, 10);
+        card.Margin = new Thickness(0, 12, 0, 0);
+        StackPanel inner = new StackPanel();
+        TextBlock h = MakeText(head, false);
+        h.FontWeight = FontWeights.SemiBold; h.FontSize = 15; h.Margin = new Thickness(0, 0, 0, 6);
+        Border line = new Border();
+        line.Height = 1; line.Background = edge; line.Margin = new Thickness(0, 0, 0, 8);
+        inner.Children.Add(h); inner.Children.Add(line); inner.Children.Add(content);
+        card.Child = inner;
+        return card;
+    }
+
+    TextBlock SectionHead(string t)
+    {
+        TextBlock h = MakeText(t, false);
+        h.FontWeight = FontWeights.SemiBold;
+        h.FontSize = 14;
+        h.Margin = new Thickness(0, 16, 0, 5);
+        return h;
     }
 
     void ShowSettings()
@@ -5157,7 +5652,7 @@ window.addEventListener('message', function (e) {
         w.Title = L("Widget settings");
         w.Resources[typeof(CheckBox)] = CircleCheckStyle();
         w.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = ScrollStyle();
-        w.Width = 360;
+        w.Width = 560;
         w.SizeToContent = SizeToContent.Height;
         w.MaxHeight = SystemParameters.WorkArea.Height - 20;
         w.ResizeMode = ResizeMode.NoResize;
@@ -5167,6 +5662,7 @@ window.addEventListener('message', function (e) {
         StackPanel sp = new StackPanel();
         sp.Margin = new Thickness(14);
         colorBoxes.Clear(); colorChecks.Clear(); colorSwatches.Clear();
+        StackPanel secGeneral = new StackPanel(), secLook = new StackPanel(), secBehavior = new StackPanel(), secButtons = new StackPanel(), secExt = new StackPanel();
 
         Button langBtn = new Button();
         langBtn.Margin = new Thickness(0, 0, 0, 10);
@@ -5177,7 +5673,7 @@ window.addEventListener('message', function (e) {
             SaveCfg(); UpdateTexts();
             setWin.Close(); ShowSettings();
         };
-        sp.Children.Add(langBtn);
+        secGeneral.Children.Add(langBtn);
         Button extFolderBtn = new Button();
         extFolderBtn.Content = L("Browser extension: open the folder");
         extFolderBtn.Margin = new Thickness(0, 8, 0, 2);
@@ -5193,14 +5689,14 @@ window.addEventListener('message', function (e) {
             }
             else extHelp.Text = L("Could not create the folder (see the log).");
         };
-        sp.Children.Add(extFolderBtn);
-        sp.Children.Add(extHelp);
+        secExt.Children.Add(extFolderBtn);
+        secExt.Children.Add(extHelp);
         Button themeBtn = new Button();
         themeBtn.Margin = new Thickness(0, 4, 0, 6);
         Action showTheme = delegate { themeBtn.Content = L("Color theme: ") + L(ThemeNames[(int)num["theme"] % ThemeNames.Length]); };
         showTheme();
         themeBtn.Click += delegate { num["theme"] = (((int)num["theme"]) + 1) % ThemeNames.Length; ApplyTheme((int)num["theme"]); showTheme(); };
-        sp.Children.Add(themeBtn);
+        secLook.Children.Add(themeBtn);
 
         Button collapseBtn = new Button();
         collapseBtn.Margin = new Thickness(0, 4, 0, 0);
@@ -5208,14 +5704,20 @@ window.addEventListener('message', function (e) {
         Action showCol = delegate { collapseBtn.Content = L("Fold to a strip: ") + L(colNames[(int)num["collapse"]]); };
         showCol();
         collapseBtn.Click += delegate { num["collapse"] = (((int)num["collapse"]) + 1) % colNames.Length; showCol(); };
-        sp.Children.Add(collapseBtn);
+        secBehavior.Children.Add(collapseBtn);
 
         Button cdSideBtn = new Button();
         cdSideBtn.Margin = new Thickness(0, 4, 0, 0);
         Action showSide = delegate { cdSideBtn.Content = L("CD side: ") + (num["cdSide"] == 1 ? "B" : "A"); };
         showSide();
         cdSideBtn.Click += delegate { num["cdSide"] = num["cdSide"] == 1 ? 0 : 1; showSide(); Apply(); };
-        sp.Children.Add(cdSideBtn);
+        secBehavior.Children.Add(cdSideBtn);
+        CheckBox cbSn = new CheckBox();
+        cbSn.Content = MakeText(L("Snap to screen corners"), false);
+        cbSn.IsChecked = num["snapSides"] == 1;
+        cbSn.Margin = new Thickness(0, 8, 0, 4);
+        cbSn.Click += delegate { num["snapSides"] = cbSn.IsChecked == true ? 1 : 0; SaveCfg(); };
+        secBehavior.Children.Add(cbSn);
 
 
         Button fitBtn = new Button();
@@ -5227,10 +5729,10 @@ window.addEventListener('message', function (e) {
         };
         showFit();
         fitBtn.Click += delegate { num["coverFit"] = (((int)num["coverFit"]) + 1) % 4; showFit(); Apply(); };
-        sp.Children.Add(fitBtn);
+        secLook.Children.Add(fitBtn);
 
         // background picture
-        sp.Children.Add(MakeText(L("Background picture"), false));
+        secLook.Children.Add(MakeText(L("Background picture"), false));
         StackPanel imgRow = new StackPanel();
         imgRow.Orientation = Orientation.Horizontal;
         imgRow.Margin = new Thickness(0, 4, 0, 6);
@@ -5240,43 +5742,49 @@ window.addEventListener('message', function (e) {
         {
             Microsoft.Win32.OpenFileDialog dlg = new Microsoft.Win32.OpenFileDialog();
             dlg.Filter = L("Pictures") + " (*.png;*.jpg;*.jpeg;*.bmp;*.gif)|*.png;*.jpg;*.jpeg;*.bmp;*.gif";
-            setWin.Topmost = false;
+            setWin.Topmost = false; if (advWin != null) advWin.Topmost = false;
             bool? ok = dlg.ShowDialog(setWin);
-            setWin.Topmost = true;
+            setWin.Topmost = true; if (advWin != null) advWin.Topmost = true;
             if (ok == true) { str["bgImage"] = dlg.FileName; Apply(); }
         };
         clear.Click += delegate { str["bgImage"] = ""; Apply(); };
         imgRow.Children.Add(pick); imgRow.Children.Add(clear);
-        sp.Children.Add(imgRow);
+        secLook.Children.Add(imgRow);
 
         tbSize = new Button(); tbSize.Margin = new Thickness(0, 6, 0, 0);
         tbSize.Click += delegate { SetMode(mode == "size" ? "none" : "size"); };
-        sp.Children.Add(tbSize);
-        sp.Children.Add(MakeText(L("Hover a button, then drag its edges or corners like a window. Top and bottom edges work separately."), true));
+        Button resizeBtn = new Button();
+        resizeBtn.Content = L("Resize the widget (drag the white frame)");
+        resizeBtn.Margin = new Thickness(0, 2, 0, 2);
+        resizeBtn.Click += delegate { ToggleMode("win"); };
+        secButtons.Children.Add(resizeBtn);
+        secButtons.Children.Add(MakeText(L("When you are done, press Done on the widget (or Esc)."), true));
+        secButtons.Children.Add(tbSize);
+        secButtons.Children.Add(MakeText(L("Hover a button, then drag its edges or corners like a window. Top and bottom edges work separately."), true));
         tbPos = new Button();
         tbPos.Click += delegate { SetMode(mode == "pos" ? "none" : "pos"); };
-        sp.Children.Add(tbPos);
-        sp.Children.Add(MakeText(L("Drag any button to put it where you like. Turning one mode on turns the other off."), true));
+        secButtons.Children.Add(tbPos);
+        secButtons.Children.Add(MakeText(L("Drag any button to put it where you like. Turning one mode on turns the other off."), true));
         Button rb = new Button(); rb.Content = L("Reset buttons (size and position)");
         rb.Click += delegate { ResetSizes(); ResetPositions(); Apply(); };
-        sp.Children.Add(rb);
+        secButtons.Children.Add(rb);
         TextBlock slotHead = MakeText(L("Button layouts (5 slots)"), false);
         slotHead.Margin = new Thickness(0, 8, 0, 2);
-        sp.Children.Add(slotHead);
-        for (int sn = 1; sn <= 5; sn++) AddSlotRow(sp, sn);
+        secButtons.Children.Add(slotHead);
+        for (int sn = 1; sn <= 5; sn++) AddSlotRow(secButtons, sn);
 
         CheckBox cba = new CheckBox();
         cba.Content = MakeText(L("Start with Windows"), false);
         cba.IsChecked = File.Exists(StartupLnk);
         cba.Margin = new Thickness(0, 12, 0, 8);
         cba.Click += delegate { SetAutostart(cba.IsChecked == true); };
-        sp.Children.Add(cba);
+        secGeneral.Children.Add(cba);
         CheckBox cbe = new CheckBox();
         cbe.Content = MakeText(L("Equalizer (when there is no background picture)"), false);
         cbe.IsChecked = num["eq"] == 1;
         cbe.Margin = new Thickness(0, 0, 0, 8);
         cbe.Click += delegate { num["eq"] = cbe.IsChecked == true ? 1 : 0; };
-        sp.Children.Add(cbe);
+        secLook.Children.Add(cbe);
 
         UniformGrid ug = new UniformGrid();
         ug.Columns = 2;
@@ -5285,7 +5793,6 @@ window.addEventListener('message', function (e) {
         Button ra = new Button(); ra.Content = L("Reset everything"); ra.Margin = new Thickness(4, 0, 0, 0);
         ra.Click += delegate { ResetAll(); };
         ug.Children.Add(rc); ug.Children.Add(ra);
-        sp.Children.Add(ug);
 
         TextBlock credit = new TextBlock();
         credit.Text = "Made by Klodnf";
@@ -5293,15 +5800,11 @@ window.addEventListener('message', function (e) {
         credit.HorizontalAlignment = HorizontalAlignment.Center;
         credit.Margin = new Thickness(0, 12, 0, 2);
         credit.Background = Brushes.Transparent;
-        sp.Children.Add(credit);
 
         // secret developer settings: five quick clicks on the signature
+        StackPanel diagPanel = new StackPanel();   // the diagnostic buttons: hidden until five clicks on the signature
         StackPanel devPanel = new StackPanel();
         devPanel.Margin = new Thickness(0, 10, 0, 0);
-        devPanel.Visibility = devUnlocked ? Visibility.Visible : Visibility.Collapsed;
-        TextBlock devHead = MakeText(L("Developer settings"), false);
-        devHead.FontWeight = FontWeights.Bold; devHead.Margin = new Thickness(0, 0, 0, 8);
-        devPanel.Children.Add(devHead);
         AddSlider(devPanel, "w", L("Width"), 200, 700);
         AddSlider(devPanel, "h", L("Height"), 160, 700);
         AddSlider(devPanel, "radius", L("Corner radius"), 0, 60);
@@ -5311,12 +5814,6 @@ window.addEventListener('message', function (e) {
         AddColorRow(devPanel, "bg", L("Background color (code or palette)"));
         AddColorRow(devPanel, "btn", L("Button color (code or palette)"));
         AddColorRow(devPanel, "vol", L("Volume slider color (code or palette)"), false);
-        CheckBox cbs = new CheckBox();
-        cbs.Content = MakeText(L("Snap to the top edge of the screen"), false);
-        cbs.IsChecked = num["snapTop"] == 1;
-        cbs.Margin = new Thickness(0, 4, 0, 4);
-        cbs.Click += delegate { num["snapTop"] = cbs.IsChecked == true ? 1 : 0; SaveCfg(); };
-        devPanel.Children.Add(cbs);
         Button cropBtn = new Button();
         cropBtn.Margin = new Thickness(0, 4, 0, 4);
         Action showCrop = delegate
@@ -5353,13 +5850,19 @@ window.addEventListener('message', function (e) {
             }
             catch (Exception ex) { saveCov.Content = "Error: " + ex.Message; }
         };
-        devPanel.Children.Add(saveCov);
+        diagPanel.Children.Add(saveCov);
         CheckBox cbExt = new CheckBox();
         cbExt.Content = MakeText(L("Use covers from the browser extension"), false);
         cbExt.IsChecked = num["extCover"] == 1;
         cbExt.Margin = new Thickness(0, 4, 0, 2);
         cbExt.Click += delegate { num["extCover"] = cbExt.IsChecked == true ? 1 : 0; SaveCfg(); };
         devPanel.Children.Add(cbExt);
+        CheckBox cbKeep = new CheckBox();
+        cbKeep.Content = MakeText(L("Keep YouTube from asking Continue (browser extension)"), false);
+        cbKeep.IsChecked = num["keepAwake"] == 1;
+        cbKeep.Margin = new Thickness(0, 4, 0, 4);
+        cbKeep.Click += delegate { num["keepAwake"] = cbKeep.IsChecked == true ? 1 : 0; SaveCfg(); };
+        devPanel.Children.Add(cbKeep);
         TextBlock extState = MakeText("", false);
         extState.Margin = new Thickness(0, 0, 0, 6);
         Action showExt = delegate { extState.Text = L("Browser extension: ") + (ExtConnected() ? L("connected") : L("not connected")); };
@@ -5388,88 +5891,52 @@ window.addEventListener('message', function (e) {
         cbj.Margin = new Thickness(0, 0, 0, 8);
         cbj.Click += delegate { num["jelly"] = cbj.IsChecked == true ? 1 : 0; };
         devPanel.Children.Add(cbj);
-        sp.Children.Add(devPanel);
-        int credClicks = 0;
-        long credLast = 0;
+        // the sections of the settings
+        sp.Children.Add(SectionCard(L("General"), secGeneral));
+        sp.Children.Add(SectionCard(L("Look and cover"), secLook));
+        sp.Children.Add(SectionCard(L("Behavior"), secBehavior));
+        sp.Children.Add(SectionCard(L("Buttons and layouts"), secButtons));
+        sp.Children.Add(SectionCard(L("Browser extension"), secExt));
+
+        // the advanced settings open in a window of their own; the button is a bit bigger than the others
+        Button advBtn = new Button();
+        advBtn.Content = L("Advanced settings");
+        advBtn.Height = 42; advBtn.FontSize = 14; advBtn.FontWeight = FontWeights.SemiBold;
+        advBtn.Margin = new Thickness(0, 18, 0, 6);
+        advBtn.Click += delegate { ShowAdvanced(devPanel); };
+        sp.Children.Add(advBtn);
+        sp.Children.Add(ug);
+
+        Button logBtn = new Button();
+        logBtn.Content = L("Write state to log");
+        logBtn.Margin = new Thickness(0, 4, 0, 4);
+        logBtn.Click += delegate { DumpState("settings button"); };
+        diagPanel.Children.Add(logBtn);
+        Button openLogBtn = new Button();
+        openLogBtn.Content = L("Show the log file");
+        openLogBtn.Margin = new Thickness(0, 4, 0, 4);
+        openLogBtn.Click += delegate { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "/select,\"" + LogPath + "\"") { UseShellExecute = true }); } catch { } };
+        diagPanel.Children.Add(openLogBtn);
+        Border diagCard = SectionCard(L("Diagnostics"), diagPanel);
+        diagCard.Visibility = devUnlocked ? Visibility.Visible : Visibility.Collapsed;
+        sp.Children.Add(diagCard);
+        sp.Children.Add(credit);
+        int credClicks = 0; long credLast = 0;
         credit.MouseLeftButtonUp += delegate
         {
-            long nowc = Environment.TickCount64;
-            credClicks = (nowc - credLast < 2500) ? credClicks + 1 : 1;
-            credLast = nowc;
-            if (credClicks >= 5)
-            {
-                credClicks = 0;
-                devUnlocked = true;
-                devPanel.Visibility = Visibility.Visible;
-                devPanel.BringIntoView();
-            }
+            long nowC = Environment.TickCount64;
+            credClicks = nowC - credLast < 2500 ? credClicks + 1 : 1;
+            credLast = nowC;
+            if (credClicks >= 5 && !devUnlocked) { devUnlocked = true; diagCard.Visibility = Visibility.Visible; diagCard.BringIntoView(); }
         };
 
-        ScrollViewer sv = new ScrollViewer();
-        sv.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-        sv.Content = sp;
-        Grid.SetRow(sv, 1);
-
-        // own title bar in the style of the settings instead of the white system one
-        Grid rootGrid = new Grid();
-        rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        Grid titleBar = new Grid();
-        titleBar.Height = 38;
-        titleBar.Background = Brushes.Transparent;
-        System.Windows.Controls.Image titleIcon = new System.Windows.Controls.Image();
-        titleIcon.Source = GearIcon();
-        titleIcon.Width = 22; titleIcon.Height = 22;
-        titleIcon.HorizontalAlignment = HorizontalAlignment.Left;
-        titleIcon.Margin = new Thickness(12, 0, 0, 0);
-        RenderOptions.SetBitmapScalingMode(titleIcon, BitmapScalingMode.HighQuality);
-        TextBlock titleText = new TextBlock();
-        titleText.Text = L("Widget settings");
-        titleText.FontSize = 13; titleText.FontWeight = FontWeights.SemiBold;
-        titleText.VerticalAlignment = VerticalAlignment.Center;
-        titleText.Margin = new Thickness(42, 0, 0, 0);
-        Border closeBox = new Border();
-        closeBox.Width = 46;
-        closeBox.HorizontalAlignment = HorizontalAlignment.Right;
-        closeBox.Background = Brushes.Transparent;
-        closeBox.Cursor = System.Windows.Input.Cursors.Hand;
-        TextBlock closeGlyph = new TextBlock();
-        closeGlyph.FontFamily = new System.Windows.Media.FontFamily("Segoe MDL2 Assets");
-        closeGlyph.Text = "\uE8BB"; closeGlyph.FontSize = 11;
-        closeGlyph.HorizontalAlignment = HorizontalAlignment.Center;
-        closeGlyph.VerticalAlignment = VerticalAlignment.Center;
-        closeBox.Child = closeGlyph;
-        closeBox.MouseEnter += delegate { closeBox.Background = new SolidColorBrush(Color.FromArgb(150, 220, 50, 50)); };
-        closeBox.MouseLeave += delegate { closeBox.Background = Brushes.Transparent; };
-        closeBox.MouseLeftButtonUp += delegate { w.Close(); };
-        System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(closeBox, true);
-        setSep = new Border();
-        setSep.Height = 1;
-        setSep.VerticalAlignment = VerticalAlignment.Bottom;
-        titleBar.Children.Add(titleIcon);
-        titleBar.Children.Add(titleText);
-        titleBar.Children.Add(setSep);
-        titleBar.Children.Add(closeBox);
-        Grid.SetRow(titleBar, 0);
-        rootGrid.Children.Add(titleBar);
-        rootGrid.Children.Add(sv);
-        setOuter = new Border();
-        setOuter.BorderThickness = new Thickness(1);
-        setOuter.Child = rootGrid;
-        w.WindowStyle = WindowStyle.None;
-        System.Windows.Shell.WindowChrome.SetWindowChrome(w, new System.Windows.Shell.WindowChrome
-        {
-            CaptionHeight = 38,
-            ResizeBorderThickness = new Thickness(0),
-            GlassFrameThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(0),
-            UseAeroCaptionButtons = false
-        });
-        w.Icon = GearIcon();
-        w.Content = setOuter;
+        Border outerMain, sepMain;
+        ShellInto(w, L("Widget settings"), sp, out outerMain, out sepMain);
+        setOuter = outerMain; setSep = sepMain;
         w.Closed += delegate
         {
             setWin = null; tbSize = null; tbPos = null;
+            if (advWin != null) advWin.Close();
             if (mode == "size" || mode == "pos") SetMode("none");
             SaveCfg();
         };
@@ -5642,9 +6109,9 @@ window.addEventListener('message', function (e) {
             dlg.FullOpen = true;
             dlg.AnyColor = true;
             try { dlg.Color = System.Drawing.ColorTranslator.FromHtml(GetColorStr(key)); } catch { }
-            setWin.Topmost = false;
+            setWin.Topmost = false; if (advWin != null) advWin.Topmost = false;
             System.Windows.Forms.DialogResult r = dlg.ShowDialog();
-            setWin.Topmost = true;
+            setWin.Topmost = true; if (advWin != null) advWin.Topmost = true;
             if (r == System.Windows.Forms.DialogResult.OK)
             {
                 num[key + "Auto"] = 0;
@@ -5656,14 +6123,20 @@ window.addEventListener('message', function (e) {
         catch (Exception ex)
         {
             Log("palette: " + ex.Message);
-            try { setWin.Topmost = true; } catch { }
+            try { setWin.Topmost = true; if (advWin != null) advWin.Topmost = true; } catch { }
         }
     }
 
     // the settings window takes the widget's colors and button style
     void ThemeSettings()
     {
-        if (setWin == null) return;
+        if (setWin != null) ThemeOne(setWin, setOuter, setSep);
+        if (advWin != null) ThemeOne(advWin, advOuter, advSep);
+    }
+
+    void ThemeOne(Window ww, Border outer, Border sep)
+    {
+        if (ww == null) return;
         Color bg = CurrentBg();
         Color bc = CurrentBtn();
         Brush fg = ReadableOn(bg);
@@ -5674,12 +6147,12 @@ window.addEventListener('message', function (e) {
         bool lightBg = (0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B) > 150;
         byte tc = lightBg ? (byte)0 : (byte)255;
         SolidColorBrush track = new SolidColorBrush(Color.FromArgb(70, tc, tc, tc));
-        setWin.Background = winBg;
-        setWin.Foreground = fg;
-        if (setOuter != null) setOuter.BorderBrush = track;
-        if (setSep != null) setSep.Background = track;
-        setWin.Resources["ScrollThumb"] = new SolidColorBrush(Color.FromArgb(130, tc, tc, tc));
-        ThemeWalk(setWin.Content as DependencyObject, fg, btnFg, btnBg, field, track);
+        ww.Background = winBg;
+        ww.Foreground = fg;
+        if (outer != null) outer.BorderBrush = track;
+        if (sep != null) sep.Background = track;
+        ww.Resources["ScrollThumb"] = new SolidColorBrush(Color.FromArgb(130, tc, tc, tc));
+        ThemeWalk(ww.Content as DependencyObject, fg, btnFg, btnBg, field, track);
     }
 
     void ThemeWalk(DependencyObject d, Brush fg, Brush btnFg, Brush btnBg, Brush field, Brush track)
