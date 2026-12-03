@@ -889,7 +889,7 @@ class MusicWidget
     void SetDefaults()
     {
         num["w"] = 300; num["h"] = 400; num["radius"] = 9; num["opacity"] = 45; num["btnRadius"] = 10;
-        num["bgAuto"] = 1; num["btnAuto"] = 1; num["volWheel"] = 1; num["imgOpacity"] = 60; num["coverFit"] = 3; num["theme"] = 0; num["snapSides"] = 0; num["cropMode"] = 0; num["extCover"] = 1; num["keepAwake"] = 1; num["coverStyle"] = 0; num["cdSide"] = 0; num["collapse"] = 2; num["jelly"] = 1; num["eq"] = 1; num["clickThru"] = 1;
+        num["bgAuto"] = 1; num["btnAuto"] = 1; num["volWheel"] = 1; num["imgOpacity"] = 60; num["coverFit"] = 3; num["theme"] = 0; num["snapSides"] = 0; num["cropMode"] = 0; num["extCover"] = 1; num["keepAwake"] = 1; num["coverStyle"] = 0; num["cdSide"] = 0; num["collapse"] = 0; num["floating"] = 1; num["jelly"] = 1; num["eq"] = 1; num["clickThru"] = 1;
         str["bg"] = "#1E1E1E"; str["btn"] = "#3A3A3A"; str["bgImage"] = ""; str["vol"] = "#E6E6E6"; str["lang"] = "en";
         ResetSizes();
         ResetPositions();
@@ -2238,8 +2238,10 @@ class MusicWidget
             px = cx - (int)(PadL * scale);
             py = cy - (int)(PadT * scale);
             Desk.ToolWin(hwnd);
+            floating = num["floating"] == 1;   // by default the widget floats above the windows; the last choice is remembered
+            UpdateTexts();
             Apply();
-            Desk.Bottom(hwnd);
+            SettleZ();
             FixAutostart();
         };
 
@@ -2285,6 +2287,7 @@ class MusicWidget
         floatBtn.Click += delegate
         {
             floating = !floating;
+            num["floating"] = floating ? 1 : 0;
             // nothing of a press, a drag, a mouse capture or the click-through state may stay behind
             try { if (moving) EndMove(true); } catch { }
             pressing = false; pressDrag = false;
@@ -3477,8 +3480,7 @@ class MusicWidget
         int cm = (int)num["collapse"];
         if (dock == 0)
         {
-            if (fromTab && !overWidget && now - hoverSince > 3000) CollapseToPill(false);   // 3 s after the cursor has left it
-            else if (cm == 1 && pausedSince != 0 && now - pausedSince > 10000 && !overWidget) CollapseToPill(true);
+            if (cm == 1 && pausedSince != 0 && now - pausedSince > 10000 && !overWidget) CollapseToPill(true);
             else if (cm == 2 && now - hoverSince > 3000) CollapseToPill(false);
         }
         else if (dock == 1 && pillCtlShown && now - lastClickTick > 3000) ShowMiniCtl(false);   // the strip's buttons hide again
@@ -5645,6 +5647,84 @@ try {
         return h;
     }
 
+    // the menu of the color themes: every row shows a small sample (background, buttons, volume slider)
+    void ShowThemeMenu(Button anchor, Action after)
+    {
+        Brush fgB = setWin != null ? setWin.Foreground : Brushes.White;
+        Brush bgB = setWin != null ? setWin.Background : Brushes.Black;
+        System.Windows.Controls.Primitives.Popup pop = new System.Windows.Controls.Primitives.Popup();
+        pop.PlacementTarget = anchor;
+        pop.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        pop.StaysOpen = false;
+        pop.AllowsTransparency = true;
+        pop.PopupAnimation = System.Windows.Controls.Primitives.PopupAnimation.Fade;
+        Border box = new Border();
+        box.Background = bgB;
+        box.BorderBrush = new SolidColorBrush(Color.FromArgb(110, 128, 128, 128));
+        box.BorderThickness = new Thickness(1);
+        box.CornerRadius = new CornerRadius(10);
+        box.Padding = new Thickness(6);
+        box.Margin = new Thickness(6);
+        box.MinWidth = Math.Max(260, anchor.ActualWidth);
+        box.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 12, ShadowDepth = 2, Opacity = 0.5 };
+        StackPanel list = new StackPanel();
+        int cur = (int)num["theme"];
+        for (int i = 0; i < ThemeNames.Length; i++)
+        {
+            int k = i;
+            Border row = new Border();
+            row.CornerRadius = new CornerRadius(8);
+            row.Padding = new Thickness(8, 6, 8, 6);
+            row.Background = Brushes.Transparent;
+            row.Cursor = Cursors.Hand;
+            StackPanel line = new StackPanel();
+            line.Orientation = Orientation.Horizontal;
+            Border sample = new Border();
+            sample.Width = 78; sample.Height = 32; sample.CornerRadius = new CornerRadius(7);
+            if (k == 0 || k >= ThemeCols.Length)
+            {
+                sample.Background = new LinearGradientBrush(Color.FromRgb(90, 70, 130), Color.FromRgb(230, 170, 120), 0);   // the colors come from the cover
+            }
+            else
+            {
+                Brush cb = new SolidColorBrush((Color)ColorConverter.ConvertFromString(ThemeCols[k][0]));
+                Brush cbtn = new SolidColorBrush((Color)ColorConverter.ConvertFromString(ThemeCols[k][1]));
+                Brush cvol = new SolidColorBrush((Color)ColorConverter.ConvertFromString(ThemeCols[k][2]));
+                sample.Background = cb;
+                Grid sg = new Grid();
+                StackPanel btns = new StackPanel();
+                btns.Orientation = Orientation.Horizontal;
+                btns.HorizontalAlignment = HorizontalAlignment.Center;
+                btns.VerticalAlignment = VerticalAlignment.Top;
+                btns.Margin = new Thickness(0, 6, 0, 0);
+                for (int b = 0; b < 3; b++) btns.Children.Add(new Border { Width = 16, Height = 11, CornerRadius = new CornerRadius(4), Background = cbtn, Margin = new Thickness(b == 0 ? 0 : 4, 0, 0, 0) });
+                Border slider = new Border { Height = 3, CornerRadius = new CornerRadius(2), Background = cvol, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(10, 0, 10, 7) };
+                sg.Children.Add(btns); sg.Children.Add(slider);
+                sample.Child = sg;
+            }
+            TextBlock name = new TextBlock();
+            name.Text = L(ThemeNames[k]) + (k == cur ? "   \u2713" : "");
+            name.Foreground = fgB; name.FontSize = 14;
+            name.VerticalAlignment = VerticalAlignment.Center;
+            name.Margin = new Thickness(12, 0, 0, 0);
+            line.Children.Add(sample); line.Children.Add(name);
+            row.Child = line;
+            row.MouseEnter += delegate { row.Background = new SolidColorBrush(Color.FromArgb(40, 128, 128, 128)); };
+            row.MouseLeave += delegate { row.Background = Brushes.Transparent; };
+            row.MouseLeftButtonUp += delegate
+            {
+                pop.IsOpen = false;
+                num["theme"] = k;
+                ApplyTheme(k);
+                after();
+            };
+            list.Children.Add(row);
+        }
+        box.Child = list;
+        pop.Child = box;
+        pop.IsOpen = true;
+    }
+
     void ShowSettings()
     {
         if (setWin != null) { setWin.Activate(); return; }
@@ -5695,7 +5775,7 @@ try {
         themeBtn.Margin = new Thickness(0, 4, 0, 6);
         Action showTheme = delegate { themeBtn.Content = L("Color theme: ") + L(ThemeNames[(int)num["theme"] % ThemeNames.Length]); };
         showTheme();
-        themeBtn.Click += delegate { num["theme"] = (((int)num["theme"]) + 1) % ThemeNames.Length; ApplyTheme((int)num["theme"]); showTheme(); };
+        themeBtn.Click += delegate { ShowThemeMenu(themeBtn, showTheme); };
         secLook.Children.Add(themeBtn);
 
         Button collapseBtn = new Button();
@@ -5795,7 +5875,7 @@ try {
         ug.Children.Add(rc); ug.Children.Add(ra);
 
         TextBlock credit = new TextBlock();
-        credit.Text = "Made by Klodnf";
+        credit.Text = "End";
         credit.FontSize = 10; credit.Opacity = 0.3;
         credit.HorizontalAlignment = HorizontalAlignment.Center;
         credit.Margin = new Thickness(0, 12, 0, 2);
@@ -5936,6 +6016,8 @@ try {
         w.Closed += delegate
         {
             setWin = null; tbSize = null; tbPos = null;
+            hoverSince = Environment.TickCount64;   // the time spent in the settings does not count as "the cursor has left the widget"
+            pausedSince = playState == "playing" ? 0 : Environment.TickCount64;
             if (advWin != null) advWin.Close();
             if (mode == "size" || mode == "pos") SetMode("none");
             SaveCfg();
