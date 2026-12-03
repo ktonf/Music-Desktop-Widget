@@ -4,13 +4,8 @@ A small, good-looking music player widget for Windows. It shows what is playing 
 
 It reads the current track from Windows, so it works with anything that appears in the Windows media controls: browsers, Spotify, Yandex Music, and so on.
 
-[PASTE THE PREVIEW SCREENSHOT HERE]
+<img width="476" height="539" alt="Показ виджета 1" src="https://github.com/user-attachments/assets/6b42ed2b-019d-47b7-8f4f-05ccc672c063" />
 
-[PASTE THE VINYL SCREENSHOT HERE]
-
-[PASTE THE CD SCREENSHOT HERE]
-
-[PASTE THE STRIP SCREENSHOT HERE]
 
 ## Features
 
@@ -55,9 +50,8 @@ This mode lets every click pass through the widget to the windows below. It is m
 - **Strip or tab:** right-click its **cover** (the small picture on the left of the strip). A small menu opens; choose **Click through everything** (it has a check mark while the mode is on). The cover is the only part of the widget that still reacts to the mouse in this mode.
 - **Any mode:** right-click the widget's icon in the system tray (it can be hidden behind the `^` arrow) and choose **Click through everything**.
 
-[PASTE THE SCREENSHOT OF THE STRIP AT THE TOP OF THE SCREEN HERE]
+<img width="586" height="805" alt="Показ виджета 2" src="https://github.com/user-attachments/assets/30596b7d-dd24-4782-a79a-72ea44721586" />
 
-[PASTE THE SCREENSHOT OF THE TAB AT THE EDGE OF THE SCREEN HERE]
 
 ## Browser extension (better covers, optional)
 
@@ -168,7 +162,3 @@ dotnet publish -c Release -o out
 Результат: `out\music-widget.exe`.
 
 </details>
-
----
-
-Made by Claude.
